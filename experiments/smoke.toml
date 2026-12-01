@@ -1,0 +1,15 @@
+[experiment]
+name = "harness-smoke"
+target_checkout = ".."
+results_dir = "../results"
+
+[defaults]
+warmups = 1
+repeats = 3
+profile_repeats = 2
+timeout_seconds = 30
+
+[[workloads]]
+name = "smoke"
+path = "../workloads/smoke.py"
+params = { size = 20000 }
