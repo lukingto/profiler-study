@@ -1,0 +1,107 @@
+From 6a9173f891e132e452ced59c1a9e14debd2a4238 Mon Sep 17 00:00:00 2001
+From: Cursor Agent <cursoragent@cursor.com>
+Date: Tue, 1 Dec 2026 17:11:55 +0000
+Subject: [PATCH 1/2] Avoid redundant NaN mask reduction in scaler stats
+
+---
+ sklearn/utils/extmath.py | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/sklearn/utils/extmath.py b/sklearn/utils/extmath.py
+index 93b5cf8..9bea6e1 100644
+--- a/sklearn/utils/extmath.py
++++ b/sklearn/utils/extmath.py
+@@ -1182,7 +1182,8 @@ def _incremental_mean_and_var(
+     )
+     last_sum = last_mean * last_sample_count
+     X_nan_mask = xp.isnan(X)
+-    if xp.any(X_nan_mask):
++    has_nan = xp.any(X_nan_mask)
++    if has_nan:
+         sum_op = _nansum
+     else:
+         sum_op = xp.sum
+@@ -1202,9 +1203,15 @@ def _incremental_mean_and_var(
+     else:
+         new_sum = _safe_accumulator_op(sum_op, X, axis=0)
+         n_samples = X.shape[0]
+-        new_sample_count = n_samples - _safe_accumulator_op(
+-            sum_op, xp.astype(X_nan_mask, X.dtype), axis=0
+-        )
++        if has_nan:
++            new_sample_count = n_samples - _safe_accumulator_op(
++                sum_op, xp.astype(X_nan_mask, X.dtype), axis=0
++            )
++        else:
++            # Avoid casting and reducing the full-size mask when there are no NaNs.
++            new_sample_count = xp.full(
++                (X.shape[1],), n_samples, dtype=max_float_dtype, device=X_device
++            )
+ 
+     updated_sample_count = last_sample_count + new_sample_count
+ 
+-- 
+2.43.0
+
+
+From 20ca5a77515f7a6b5fd2bd89cd8f559e08811eb1 Mon Sep 17 00:00:00 2001
+From: Cursor Agent <cursoragent@cursor.com>
+Date: Tue, 1 Dec 2026 17:19:00 +0000
+Subject: [PATCH 2/2] Avoid full NaN scan in scaler statistics
+
+---
+ sklearn/utils/extmath.py | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
+
+diff --git a/sklearn/utils/extmath.py b/sklearn/utils/extmath.py
+index 9bea6e1..2be86f0 100644
+--- a/sklearn/utils/extmath.py
++++ b/sklearn/utils/extmath.py
+@@ -1181,13 +1181,8 @@ def _incremental_mean_and_var(
+         last_sample_count, dtype=max_float_dtype, device=X_device
+     )
+     last_sum = last_mean * last_sample_count
+-    X_nan_mask = xp.isnan(X)
+-    has_nan = xp.any(X_nan_mask)
+-    if has_nan:
+-        sum_op = _nansum
+-    else:
+-        sum_op = xp.sum
+     if sample_weight is not None:
++        X_nan_mask = xp.isnan(X)
+         # equivalent to np.nansum(X * sample_weight, axis=0)
+         # safer because np.float64(X*W) != np.float64(X)*np.float64(W)
+         new_sum = _safe_accumulator_op(
+@@ -1201,14 +1196,18 @@ def _incremental_mean_and_var(
+             axis=0,
+         )
+     else:
+-        new_sum = _safe_accumulator_op(sum_op, X, axis=0)
++        new_sum = _safe_accumulator_op(xp.sum, X, axis=0)
+         n_samples = X.shape[0]
++        # A NaN in X necessarily propagates to its column sum. Checking the
++        # small result first avoids scanning and reducing a full-size mask.
++        has_nan = xp.any(xp.isnan(new_sum))
+         if has_nan:
++            X_nan_mask = xp.isnan(X)
++            new_sum = _safe_accumulator_op(_nansum, X, axis=0)
+             new_sample_count = n_samples - _safe_accumulator_op(
+-                sum_op, xp.astype(X_nan_mask, X.dtype), axis=0
++                _nansum, xp.astype(X_nan_mask, X.dtype), axis=0
+             )
+         else:
+-            # Avoid casting and reducing the full-size mask when there are no NaNs.
+             new_sample_count = xp.full(
+                 (X.shape[1],), n_samples, dtype=max_float_dtype, device=X_device
+             )
+@@ -1237,6 +1236,7 @@ def _incremental_mean_and_var(
+                 xp.where(X_nan_mask, 0, temp),
+             )
+         else:
++            sum_op = _nansum if has_nan else xp.sum
+             correction = _safe_accumulator_op(sum_op, temp, axis=0)
+             temp **= 2
+             new_unnormalized_variance = _safe_accumulator_op(sum_op, temp, axis=0)
+-- 
+2.43.0
+

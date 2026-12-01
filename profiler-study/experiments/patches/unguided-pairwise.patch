@@ -1,0 +1,29 @@
+From 9e2a1aee6cee049cc21c0a24d7c98158ea2985fe Mon Sep 17 00:00:00 2001
+From: Cursor Agent <cursoragent@cursor.com>
+Date: Tue, 1 Dec 2026 17:03:45 +0000
+Subject: [PATCH] Avoid temporary when scaling Euclidean distances
+
+---
+ sklearn/metrics/pairwise.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/sklearn/metrics/pairwise.py b/sklearn/metrics/pairwise.py
+index 8c64d33..e8001f6 100644
+--- a/sklearn/metrics/pairwise.py
++++ b/sklearn/metrics/pairwise.py
+@@ -406,7 +406,11 @@ def _euclidean_distances(X, Y, X_norm_squared=None, Y_norm_squared=None, squared
+         distances = _euclidean_distances_upcast(X, XX, Y, YY)
+     else:
+         # if dtype is already float64, no need to chunk and upcast
+-        distances = -2 * safe_sparse_dot(X, Y.T, dense_output=True)
++        distances = safe_sparse_dot(X, Y.T, dense_output=True)
++        minus_two = xp.asarray(-2, device=device_, dtype=distances.dtype)
++        distances = _modify_in_place_if_numpy(
++            xp, xp.multiply, distances, minus_two, out=distances
++        )
+         distances += XX
+         distances += YY
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,29 @@
+[experiment]
+name = "scikit-learn-profiler-guidance"
+# Clone scikit-learn beside this harness, or pass --target-checkout.
+target_checkout = "../../scikit-learn"
+results_dir = "../results"
+
+[defaults]
+warmups = 2
+repeats = 7
+profile_repeats = 3
+timeout_seconds = 300
+
+[[workloads]]
+name = "pairwise-distances"
+path = "../workloads/pairwise_distances.py"
+params = { rows_x = 1200, rows_y = 900, features = 64, seed = 2026 }
+
+[[workloads]]
+name = "standard-scaler"
+path = "../workloads/standard_scaler.py"
+params = { rows = 80000, features = 48, seed = 2026 }
+
+[[workloads]]
+name = "hist-gradient-boosting"
+path = "../workloads/hist_gradient_boosting.py"
+params = { samples = 30000, features = 40, max_iter = 60, seed = 2026 }
+warmups = 1
+repeats = 5
+profile_repeats = 1
